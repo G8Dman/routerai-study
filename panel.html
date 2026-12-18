@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Разбор вопросов</title>
+  <link rel="stylesheet" href="panel.css">
+  <script src="panel.js" type="module"></script>
+</head>
+<body>
+  <main>
+    <h1>Разбор вопросов</h1>
+    <details id="settings">
+      <summary>Подключение RouterAI</summary>
+      <form id="credentials">
+        <label for="key">Личный API-ключ</label>
+        <input id="key" type="password" maxlength="512" autocomplete="off" spellcheck="false">
+        <label for="model">ID модели</label>
+        <input id="model" type="text" maxlength="160" spellcheck="false" required>
+        <div class="actions">
+          <button type="submit">Сохранить</button>
+          <button id="forget" type="button" class="secondary">Удалить ключ</button>
+        </div>
+        <p id="key-status" role="status"></p>
+      </form>
+    </details>
+    <form id="question-form">
+      <div class="question-header">
+        <label for="question">Вопрос и варианты</label>
+        <button id="read-selection" type="button" class="secondary">Взять выделение</button>
+      </div>
+      <textarea id="question" rows="7" maxlength="6000" placeholder="Выделите текст на странице или вставьте его сюда"></textarea>
+      <label for="files">Картинки · до 6 файлов или Ctrl+V</label>
+      <input id="files" type="file" multiple accept="image/png,image/jpeg,image/webp">
+      <div id="previews" class="actions"></div>
+      <p class="hint">Текст и картинки отправятся в RouterAI. Для картинок нужна модель с поддержкой изображений.</p>
+      <button id="ask" type="submit">Разобрать вопрос</button>
+    </form>
+    <p id="status" role="status"></p>
+    <section id="result" aria-labelledby="result-title" tabindex="-1" hidden>
+      <h2 id="result-title">Ответ</h2>
+      <div id="answer"></div>
+    </section>
+  </main>
+</body>
+</html>

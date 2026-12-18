@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "Разбор вопросов · RouterAI",
+  "version": "0.3.0",
+  "minimum_chrome_version": "116",
+  "description": "Разбирает текст и картинки через RouterAI, заполняет ответы или показывает их на странице.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "sidePanel",
+    "storage",
+    "contextMenus"
+  ],
+  "host_permissions": [
+    "https://routerai.ru/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Открыть разбор вопросов"
+  },
+  "side_panel": {
+    "default_path": "panel.html"
+  }
+}
