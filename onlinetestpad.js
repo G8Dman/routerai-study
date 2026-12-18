@@ -4,6 +4,8 @@
   const questionSelector = '#testform :is(.otp-item-view-question[id^="dq_"], .otp-t-view-question)';
   const promptSelector = '.qtext, .otp-t-view-question-text, .otp-t-view-question-header';
   let snapshot;
+  let matchScope;
+  let clearMarker = () => {};
   let notice;
   let noticeTimer;
 
@@ -105,15 +107,63 @@
     return node.checked ?? (node.getAttribute('aria-checked') === 'true');
   }
 
+  function rememberScope(root) {
+    if (!root || root === document.body || root === document.documentElement) return null;
+    return { root, text: readable(root) };
+  }
+
+  function normalize(text) {
+    return text.normalize('NFC').replace(/\s+/gu, ' ').trim().toLowerCase();
+  }
+
+  function markAnswer(text) {
+    if (!matchScope) return false;
+    const { root, text: original } = matchScope;
+    if (!root.isConnected || readable(root) !== original) return false;
+    const expected = normalize(text);
+    if (!expected) return false;
+
+    const matches = [...root.querySelectorAll('button, label, li, [role], div, span, p, a, td')]
+      .filter((node) => visible(node) && normalize(readable(node)) === expected);
+    // Nested spans and their button count as one option.
+    const options = matches.filter((node) => !matches.some((ancestor) => ancestor !== node && ancestor.contains(node)));
+    if (options.length !== 1) return false;
+    const option = options[0];
+    const marker = 'routerai-' + crypto.getRandomValues(new Uint32Array(2)).join('-');
+    const sheet = document.createElement('style');
+    sheet.textContent = '.' + marker + '{outline:3px solid #00874c!important;outline-offset:2px!important;box-shadow:0 0 0 6px #46db923d!important}';
+    document.head.append(sheet);
+    option.classList.add(marker);
+    const observer = new MutationObserver(() => {
+      if (!option.isConnected || readable(root) !== original || normalize(readable(option)) !== expected) clearMarker();
+    });
+    observer.observe(root, { subtree: true, childList: true, characterData: true });
+    clearMarker = () => {
+      observer.disconnect();
+      option.classList.remove(marker);
+      sheet.remove();
+      clearMarker = () => {};
+    };
+    return true;
+  }
+
   async function capture() {
     notice?.remove();
+    clearMarker();
+    matchScope = null;
     snapshot = null;
     const prompt = window.getSelection()?.toString().trim().slice(0, 6000);
-    if (prompt) return { kind: 'manual', prompt, images: [] };
+    if (prompt) {
+      const common = window.getSelection().getRangeAt(0).commonAncestorContainer;
+      const element = common.nodeType === Node.ELEMENT_NODE ? common : common.parentElement;
+      matchScope = rememberScope(locate(element) || element.closest('section, article, form') || element);
+      return { kind: 'manual', prompt, images: [] };
+    }
     const hovered = document.querySelectorAll(':hover');
     const root = locate(hovered[hovered.length - 1]) || await pickQuestion();
     snapshot = identify(root);
     if (!snapshot) return null;
+    matchScope = rememberScope(root);
     if (snapshot.media.length > 6) return { imageError: true };
     try {
       const images = [];
@@ -189,7 +239,7 @@
     noticeTimer = setTimeout(() => notice.remove(), text.endsWith('…') ? 30000 : text.includes('Esc') ? 15000 : 6500);
   }
 
-  function showAnswer({ message, text }) {
+  function showAnswer({ message, text, changed }) {
     clearTimeout(noticeTimer);
     notice?.remove();
     notice = document.createElement('div');
@@ -198,7 +248,7 @@
     const card = document.createElement('section');
     card.style.cssText = 'width:min(310px,80vw);padding:14px;background:#f4faf8;color:#163c34;border:1px solid #8daea7;border-radius:12px;box-shadow:0 6px 26px #0003;font:14px/1.45 system-ui';
     const heading = document.createElement('strong');
-    heading.textContent = message;
+    heading.textContent = !changed && markAnswer(text) ? 'Вариант выделен зелёной рамкой' : message;
     const body = document.createElement('div');
     body.style.cssText = 'margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:32vh;overflow:auto;user-select:text';
     body.textContent = text;
@@ -214,7 +264,10 @@
     };
     const close = document.createElement('button');
     close.textContent = 'Закрыть';
-    close.onclick = () => notice.remove();
+    close.onclick = () => {
+      clearMarker();
+      notice.remove();
+    };
     for (const button of [copy, close]) {
       button.type = 'button';
       button.style.cssText = 'background:#16594b;color:white;padding:6px 10px;margin:2px;border:0;border-radius:6px;cursor:pointer;font:inherit';

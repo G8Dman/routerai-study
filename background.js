@@ -89,7 +89,7 @@ async function solve(tabId, frameId) {
     multiple: '{"choices":[1,2]}',
   };
   const selection = {
-    manual: 'Определи тип задания и дай ответ для копирования.',
+    manual: 'Если есть подходящий вариант, дословно повтори его текст без номера, кавычек и пояснений. Для открытого вопроса дай краткий ответ.',
     text: 'Укажи краткий ответ без пояснений.',
     single: 'Верни номер ровно одного варианта.',
     multiple: question.maxChoices > 0
@@ -143,7 +143,7 @@ async function solve(tabId, frameId) {
   const message = result === 'changed'
     ? 'Вопрос изменился. Ответ к предыдущему заданию'
     : 'Проверьте и внесите ответ вручную';
-  await onPage(target, 'answer', { message, text: fallback });
+  await onPage(target, 'answer', { message, text: fallback, changed: result === 'changed' });
 }
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
