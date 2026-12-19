@@ -1,3 +1,4 @@
+const extension = globalThis.browser ?? globalThis.chrome;
 export const defaultModel = 'openai/gpt-6-luna';
 const endpoint = 'https://routerai.ru/api/v1/chat/completions';
 
@@ -5,8 +6,8 @@ export class RouterAIError extends Error {}
 
 export async function getConnection() {
   const [{ apiKey }, { model }] = await Promise.all([
-    chrome.storage.session.get('apiKey'),
-    chrome.storage.local.get('model'),
+    extension.storage.session.get('apiKey'),
+    extension.storage.local.get('model'),
   ]);
   return { apiKey, model: model || defaultModel };
 }

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Разбор вопросов · RouterAI",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "minimum_chrome_version": "116",
   "description": "Разбирает текст и картинки через RouterAI, заполняет ответы или показывает их на странице.",
   "permissions": [

@@ -1,27 +1,32 @@
 import { askRouter, defaultModel, describeRouterError, getConnection, userContent } from './routerai.js';
+const extension = globalThis.browser ?? globalThis.chrome;
 
 const menuId = 'solve-otp-question';
 const pendingTabs = new Set();
 
-chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+if (extension.sidebarAction) {
+  extension.action.onClicked.addListener(() => extension.sidebarAction.toggle());
+} else {
+  extension.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+}
 
-chrome.runtime.onInstalled.addListener(() => {
-  chrome.contextMenus.removeAll(() => {
-    chrome.contextMenus.create({
-      id: menuId,
-      title: 'Реши пж',
-      contexts: ['all'],
-      documentUrlPatterns: ['https://*/*', 'http://*/*'],
-    });
+extension.runtime.onInstalled.addListener(async () => {
+  await extension.contextMenus.removeAll();
+  extension.contextMenus.create({
+    id: menuId,
+    title: 'Реши пж',
+    contexts: ['all'],
+    documentUrlPatterns: ['https://*/*', 'http://*/*'],
   });
 });
 
 async function onPage(target, action, data = null) {
-  const [execution] = await chrome.scripting.executeScript({
+  const [execution] = await extension.scripting.executeScript({
     target,
     func: (action, data) => globalThis.routerAiOtp(action, data),
     args: [action, data],
   });
+  if (!execution || execution.error) throw new Error('Не удалось выполнить команду на странице.');
   return execution;
 }
 
@@ -62,7 +67,8 @@ function readAnswer(raw, question) {
 
 async function solve(tabId, frameId) {
   let target = { tabId, frameIds: [frameId] };
-  await chrome.scripting.executeScript({ target, files: ['images.js', 'onlinetestpad.js'] });
+  const [injection] = await extension.scripting.executeScript({ target, files: ['images.js', 'onlinetestpad.js'] });
+  if (!injection || injection.error) throw new Error('Не удалось загрузить обработчик страницы.');
   const capture = await onPage(target, 'capture');
   if (capture.documentId) target = { tabId, documentIds: [capture.documentId] };
   const question = capture.result;
@@ -146,7 +152,7 @@ async function solve(tabId, frameId) {
   await onPage(target, 'answer', { message, text: fallback, changed: result === 'changed' });
 }
 
-chrome.contextMenus.onClicked.addListener((info, tab) => {
+extension.contextMenus.onClicked.addListener((info, tab) => {
   const tabId = tab?.id;
   if (info.menuItemId !== menuId || tabId == null || pendingTabs.has(tabId)) return;
   pendingTabs.add(tabId);

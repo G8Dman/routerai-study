@@ -1,6 +1,7 @@
 import './images.js';
 import { askRouter, userContent, defaultModel, describeRouterError, getConnection } from './routerai.js';
-const { local, session } = chrome.storage;
+const extension = globalThis.browser ?? globalThis.chrome;
+const { local, session } = extension.storage;
 
 const settings = document.querySelector('#settings');
 const credentials = document.querySelector('#credentials');
@@ -117,12 +118,12 @@ document.querySelector('#forget').addEventListener('click', async () => {
 
 document.querySelector('#read-selection').addEventListener('click', async () => {
   try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    const [selection] = await chrome.scripting.executeScript({
+    const [tab] = await extension.tabs.query({ active: true, currentWindow: true });
+    const [selection] = await extension.scripting.executeScript({
       target: { tabId: tab.id },
       func: () => (window.getSelection()?.toString() || '').trim().slice(0, 6001),
     });
-    if (!selection.result) {
+    if (!selection?.result || selection.error) {
       status.textContent = 'Выделите текст на странице либо вставьте его вручную.';
       return;
     }
