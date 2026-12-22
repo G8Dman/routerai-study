@@ -147,20 +147,93 @@
     return true;
   }
 
-  async function capture() {
+  let stopButton;
+
+  function startAuto({ route, id }) {
+    const here = location.origin + location.pathname;
+    if (route && route !== here) {
+      showStatus('Авто остановлено. Изменился адрес страницы.');
+      return false;
+    }
+    if (stopButton?.isConnected) return here;
+    stopButton = document.createElement('button');
+    stopButton.type = 'button';
+    stopButton.textContent = 'Остановить авто';
+    Object.assign(stopButton.style, {
+      position: 'fixed', inset: '16px 16px auto auto', zIndex: '2147483647',
+      color: 'white', background: '#173c35', padding: '10px 14px',
+      border: 'none', borderRadius: '8px', cursor: 'pointer', font: '14px system-ui',
+    });
+    stopButton.onclick = () => {
+      stopButton.remove();
+      void (globalThis.browser ?? globalThis.chrome).runtime.sendMessage({ stopAuto: id }).catch(() => {});
+      showStatus('Авто остановлено.');
+    };
+    (document.fullscreenElement || document.body).append(stopButton);
+    return here;
+  }
+
+  function uniqueQuestion() {
+    const otp = /(^|\.)onlinetestpad\.com$/.test(location.hostname);
+    const roots = [...document.querySelectorAll(otp ? questionSelector : genericSelector)].filter(visible);
+    const outer = roots.filter(root => !roots.some(other => other !== root && other.contains(root)));
+    return outer.length === 1 ? outer[0] : null;
+  }
+
+  async function advance(answer) {
+    showStatus('Ответ заполнен. Ищу кнопку «Далее»…');
+    for (let attempt = 0; attempt < 10; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 150));
+      if (!stopButton.isConnected) return false;
+      const current = identify(uniqueQuestion());
+      if (current?.root !== snapshot.root || JSON.stringify(current.question) !== JSON.stringify(snapshot.question) ||
+          current.controls.some((control, i) => control !== snapshot.controls[i]) ||
+          current.current.some((value, i) => value !== (answer.text ?? answer.choices.includes(i + 1)))) break;
+      const scope = current.root.closest('form, #testform, [data-quiz], .quiz, .test-container') || current.root;
+      if (scope.querySelector('input[type=password], input[type=email], input[type=tel]')) break;
+      const buttons = [...scope.querySelectorAll('button, input[type=button], input[type=submit], [role=button]')].filter(node => {
+        const label = node instanceof HTMLInputElement ? node.value.trim() : readable(node);
+        return /^(далее|следующий вопрос|next|next question)\s*[→›»]?$/i.test(label) &&
+          visible(node) && getComputedStyle(node).visibility === 'visible' && getComputedStyle(node).opacity !== '0' &&
+          !node.closest('[inert], [aria-hidden=true]') && (!node.form || node.form === scope) &&
+          !/finish|final|complete|заверш|отправ/i.test([node.id, node.name, node.title, node.getAttribute('aria-label')].join(' '));
+      });
+      if (buttons.length > 1) break;
+      const next = buttons[0];
+      if (next && !next.matches(':disabled, [aria-disabled=true]')) {
+        next.click();
+        return true;
+      }
+    }
+    showStatus('Авто остановлено. Проверьте ответ и перейдите дальше вручную.');
+    return false;
+  }
+
+  async function waitNext() {
+    for (let attempt = 0; attempt < 30; attempt++) {
+      if (!stopButton.isConnected) return false;
+      const current = identify(uniqueQuestion());
+      if (current && JSON.stringify(current.question) !== JSON.stringify(snapshot.question)) return true;
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+    showStatus('Авто остановлено. Новый вопрос не обнаружен.');
+    return false;
+  }
+
+  async function capture(auto = false) {
     notice?.remove();
     clearMarker();
     matchScope = null;
     snapshot = null;
     const prompt = window.getSelection()?.toString().trim().slice(0, 6000);
-    if (prompt) {
+    if (prompt && !auto) {
       const common = window.getSelection().getRangeAt(0).commonAncestorContainer;
       const element = common.nodeType === Node.ELEMENT_NODE ? common : common.parentElement;
       matchScope = rememberScope(locate(element) || element.closest('section, article, form') || element);
       return { kind: 'manual', prompt, images: [] };
     }
     const hovered = document.querySelectorAll(':hover');
-    const root = locate(hovered[hovered.length - 1]) || await pickQuestion();
+    const root = auto ? uniqueQuestion() : locate(hovered[hovered.length - 1]) || await pickQuestion();
     snapshot = identify(root);
     if (!snapshot) return null;
     matchScope = rememberScope(root);
@@ -279,6 +352,12 @@
   }
 
   globalThis.routerAiOtp = (action, data) => {
+    if (action === 'startAuto') return startAuto(data);
+    if (action === 'stopAuto') { stopButton?.remove(); return null; }
+    if (action === 'captureAuto') return capture(true);
+    if (action === 'fillAuto') return stopButton?.isConnected ? fill(data) : 'stopped';
+    if (action === 'advance') return advance(data);
+    if (action === 'waitNext') return waitNext();
     if (action === 'capture') return capture();
     if (action === 'answer') return showAnswer(data);
     if (action === 'fill') return fill(data);

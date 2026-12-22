@@ -2,7 +2,14 @@ import { askRouter, defaultModel, describeRouterError, getConnection, userConten
 const extension = globalThis.browser ?? globalThis.chrome;
 
 const menuId = 'solve-otp-question';
+const autoId = 'solve-otp-auto';
 const pendingTabs = new Set();
+const runs = new Map();
+
+extension.runtime.onMessage.addListener((message, sender) => {
+  const run = runs.get(sender.tab?.id);
+  if (run && message?.stopAuto === run.id) run.stopped = true;
+});
 
 if (extension.sidebarAction) {
   extension.action.onClicked.addListener(() => extension.sidebarAction.toggle());
@@ -12,12 +19,13 @@ if (extension.sidebarAction) {
 
 extension.runtime.onInstalled.addListener(async () => {
   await extension.contextMenus.removeAll();
-  extension.contextMenus.create({
-    id: menuId,
-    title: 'Реши пж',
-    contexts: ['all'],
-    documentUrlPatterns: ['https://*/*', 'http://*/*'],
-  });
+  for (const [id, title] of [[menuId, 'Реши пж'], [autoId, 'Реши пж (авто)']]) {
+    extension.contextMenus.create({
+      id, title,
+      contexts: ['all'],
+      documentUrlPatterns: ['https://*/*', 'http://*/*'],
+    });
+  }
 });
 
 async function onPage(target, action, data = null) {
@@ -65,15 +73,52 @@ function readAnswer(raw, question) {
   return { choices };
 }
 
-async function solve(tabId, frameId) {
-  let target = { tabId, frameIds: [frameId] };
-  const [injection] = await extension.scripting.executeScript({ target, files: ['images.js', 'onlinetestpad.js'] });
-  if (!injection || injection.error) throw new Error('Не удалось загрузить обработчик страницы.');
-  const capture = await onPage(target, 'capture');
-  if (capture.documentId) target = { tabId, documentIds: [capture.documentId] };
-  const question = capture.result;
+async function solve(tabId, frameId, auto) {
+  const frame = { tabId, frameIds: [frameId] };
+  const seen = new Set();
+  let target = frame;
+  const run = { id: crypto.randomUUID(), stopped: false };
+  if (auto) runs.set(tabId, run);
+  let route;
+  try {
+    while (!run.stopped) {
+      const [injection] = await extension.scripting.executeScript({ target: frame, files: ['images.js', 'onlinetestpad.js'] });
+      if (!injection || injection.error) return;
+      target = injection.documentId ? { tabId, documentIds: [injection.documentId] } : frame;
+      if (auto) {
+        if (run.stopped) return;
+        const { result } = await onPage(target, 'startAuto', { route, id: run.id });
+        if (!result) return;
+        route = result;
+      }
+      const { result: question } = await onPage(target, auto ? 'captureAuto' : 'capture');
+      if (run.stopped) return;
+      if (auto && question) {
+        const key = JSON.stringify([question.prompt, question.options, question.images]);
+        if (seen.has(key) || seen.size >= 100) {
+          await onPage(target, 'status', 'Авто остановлено. Вопрос повторился или достигнут лимит в 100 вопросов.');
+          return;
+        }
+        seen.add(key);
+      }
+      const answer = await solveQuestion(target, question, auto);
+      if (!auto || !answer) return;
+      const { result: ready } = await onPage(target, 'advance', answer);
+      if (!ready) return;
+      await new Promise(resolve => setTimeout(resolve, 750));
+      // A regular form submission replaces the document. An SPA keeps the handler.
+      const { result } = await onPage(target, 'waitNext').catch(() => ({ result: 'reload' }));
+      if (!result) return;
+    }
+  } finally {
+    runs.delete(tabId);
+    if (auto) await onPage(target, 'stopAuto').catch(() => {});
+  }
+}
+
+async function solveQuestion(target, question, auto) {
   if (!question) {
-    await onPage(target, 'status', 'Выделите вопрос с вариантами и снова нажмите «Реши пж».');
+    await onPage(target, 'status', auto ? 'Авто остановлено. Нужен один видимый вопрос.' : 'Выделите вопрос с вариантами и снова нажмите «Реши пж».');
     return;
   }
   if (question.imageError) {
@@ -141,8 +186,10 @@ async function solve(tabId, frameId) {
     return;
   }
 
-  const { result } = await onPage(target, 'fill', answer).catch(() => ({ result: 'blocked' }));
+  const { result } = await onPage(target, auto ? 'fillAuto' : 'fill', answer).catch(() => ({ result: 'blocked' }));
+  if (result === 'stopped') return;
   if (result === 'filled') {
+    if (auto) return answer;
     await onPage(target, 'status', 'Ответ заполнен. Проверьте его перед отправкой.');
     return;
   }
@@ -154,9 +201,9 @@ async function solve(tabId, frameId) {
 
 extension.contextMenus.onClicked.addListener((info, tab) => {
   const tabId = tab?.id;
-  if (info.menuItemId !== menuId || tabId == null || pendingTabs.has(tabId)) return;
+  if (![menuId, autoId].includes(info.menuItemId) || tabId == null || pendingTabs.has(tabId)) return;
   pendingTabs.add(tabId);
-  void solve(tabId, info.frameId ?? 0)
+  void solve(tabId, info.frameId ?? 0, info.menuItemId === autoId)
     .catch(() => {
       // The page can close or navigate while the request is in flight.
     })
